@@ -43,8 +43,8 @@ st.write(
 page = st.sidebar.radio(
     "Navigation",
     [
-        "Prediction",
-        "EDA"
+        "EDA",
+        "Prediction"
     ]
 )
 
