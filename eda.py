@@ -1,3 +1,5 @@
+"""Interactive EDA content untuk deployment Vehicle Image Classification."""
+
 import pandas as pd
 import streamlit as st
 
