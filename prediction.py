@@ -1,173 +1,95 @@
-"""Helper untuk preprocessing dan prediction model CNN."""
+"""Prediction helpers for the Streamlit deployment."""
 
-import json
 from pathlib import Path
 
 import numpy as np
+import streamlit as st
 import tensorflow as tf
 from PIL import Image
 
 
-BASE_DIR = Path(__file__).resolve().parent
-ARTIFACT_DIR = BASE_DIR / "artifacts"
+def load_trained_model(model_path):
+    model_path = Path(model_path)
 
-MODEL_PATH = ARTIFACT_DIR / "best_vehicle_classifier.keras"
-CLASS_NAMES_PATH = ARTIFACT_DIR / "class_names.json"
-METADATA_PATH = ARTIFACT_DIR / "model_metadata.json"
-
-def load_model_artifacts():
-    """Memuat model CNN, class names, dan metadata preprocessing."""
-
-    if not MODEL_PATH.exists():
+    if not model_path.exists():
         raise FileNotFoundError(
-            f"Model tidak ditemukan: {MODEL_PATH}"
+            f"File model tidak ditemukan di '{model_path}'. Pastikan "
+            "'best_vehicle_classifier.keras' ada satu folder dengan app.py."
         )
 
-    if not CLASS_NAMES_PATH.exists():
-        raise FileNotFoundError(
-            f"Class names tidak ditemukan: {CLASS_NAMES_PATH}"
+    if model_path.stat().st_size == 0:
+        raise RuntimeError(
+            f"File model di '{model_path}' berukuran 0 byte (kosong/rusak). "
+            "Upload ulang file .keras aslinya (jangan lewat git LFS pointer "
+            "atau copy-paste teks)."
         )
 
-    if not METADATA_PATH.exists():
-        raise FileNotFoundError(
-            f"Metadata tidak ditemukan: {METADATA_PATH}"
-        )
+    try:
+        # compile=False: we only need inference, not the optimizer state.
+        # This avoids failures caused by minor Keras version mismatches
+        # between the training environment and the deployment environment.
+        return tf.keras.models.load_model(model_path, compile=False)
+    except Exception as exc:  # noqa: BLE001 - we re-raise with more context
+        raise RuntimeError(
+            "Gagal memuat model dari file .keras. Kemungkinan penyebab: "
+            "(1) file corrupt saat upload/clone, (2) versi TensorFlow di "
+            "server berbeda dari saat training, atau (3) file bukan format "
+            f"Keras v3 (.keras) yang valid. Detail error asli: {exc}"
+        ) from exc
 
-    model = tf.keras.models.load_model(
-        MODEL_PATH
+
+def preprocess_image(image, image_size):
+    """Convert a PIL image into normalized model input."""
+    rgb_image = image.convert("RGB")
+    resized_image = rgb_image.resize(image_size)
+    image_array = np.asarray(resized_image, dtype=np.float32) / 255.0
+    return np.expand_dims(image_array, axis=0)
+
+
+def predict_image(model, image, class_names, image_size):
+    """Return predicted label, confidence, and class probabilities."""
+    image_batch = preprocess_image(image, image_size)
+    probabilities = model.predict(image_batch, verbose=0)[0]
+    predicted_index = int(np.argmax(probabilities))
+    predicted_label = class_names[predicted_index]
+    confidence = float(probabilities[predicted_index])
+    return predicted_label, confidence, probabilities
+
+
+def render_prediction(model, class_names, image_size):
+    """Render the prediction section of the dashboard."""
+    st.subheader("🔮 Prediction")
+    uploaded_file = st.file_uploader(
+        "Pilih gambar JPG, JPEG, atau PNG",
+        type=["jpg", "jpeg", "png"]
     )
 
-    with open(
-        CLASS_NAMES_PATH,
-        "r",
-        encoding="utf-8"
-    ) as file:
-        class_names = json.load(file)
+    if uploaded_file is None:
+        return
 
-    with open(
-        METADATA_PATH,
-        "r",
-        encoding="utf-8"
-    ) as file:
-        metadata = json.load(file)
+    uploaded_image = Image.open(uploaded_file)
+    st.image(uploaded_image, caption="Uploaded Image", width=500)
 
-    return (
+    predicted_label, confidence, probabilities = predict_image(
         model,
+        uploaded_image,
         class_names,
-        metadata
+        image_size
     )
 
-
-def preprocess_image(
-    image,
-    metadata
-):
-    """Mengubah PIL Image menjadi batch input sesuai preprocessing training."""
-
-    image_width = int(
-        metadata["image_width"]
+    st.success(
+        f"Prediction: {predicted_label.title()} | "
+        f"Confidence: {confidence:.2%}"
     )
 
-    image_height = int(
-        metadata["image_height"]
-    )
-
-    # Memastikan gambar selalu memiliki tiga channel.
-    image = image.convert(
-        "RGB"
-    )
-
-    # PIL menggunakan urutan width, height.
-    image = image.resize(
-        (
-            image_width,
-            image_height
-        )
-    )
-
-    image_array = np.asarray(
-        image,
-        dtype=np.float32
-    )
-
-    # Sama seperti notebook modeling: pixel / 255.
-    image_array = (
-        image_array
-        / 255.0
-    )
-
-    image_batch = np.expand_dims(
-        image_array,
-        axis=0
-    )
-
-    return image_batch
-
-
-def predict_image(
-    model,
-    image,
-    class_names,
-    metadata
-):
-    """Menghasilkan prediction, confidence, probabilitas, dan margin."""
-
-    image_batch = preprocess_image(
-        image,
-        metadata
-    )
-
-    probabilities = model.predict(
-        image_batch,
-        verbose=0
-    )[0]
-
-    predicted_index = int(
-        np.argmax(probabilities)
-    )
-
-    predicted_label = class_names[
-        predicted_index
-    ]
-
-    confidence = float(
-        probabilities[predicted_index]
-    )
-
-    sorted_probabilities = sorted(
-        zip(
-            class_names,
-            probabilities
-        ),
-        key=lambda item: item[1],
-        reverse=True
-    )
-
-    top_1_probability = float(
-        sorted_probabilities[0][1]
-    )
-
-    top_2_probability = float(
-        sorted_probabilities[1][1]
-    )
-
-    probability_margin = (
-        top_1_probability
-        - top_2_probability
-    )
-
-    probability_dict = {
-        class_name: float(probability)
-        for class_name, probability
-        in zip(
-            class_names,
-            probabilities
-        )
+    probability_data = {
+        class_name.title(): float(probability)
+        for class_name, probability in zip(class_names, probabilities)
     }
+    st.bar_chart(probability_data)
 
-    return {
-        "label": predicted_label,
-        "confidence": confidence,
-        "probabilities": probability_dict,
-        "margin": probability_margin
-    }
+    if confidence < 0.60:
+        st.warning(
+            "Confidence rendah. Gambar mungkin ambigu atau berada di luar "
+            "cakupan data training."
+        )
