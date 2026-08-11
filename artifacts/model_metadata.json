@@ -1,0 +1,13 @@
+{
+  "best_model_name": "Improvement Model B",
+  "image_height": 180,
+  "image_width": 180,
+  "channels": 3,
+  "normalization": "pixel / 255.0",
+  "class_names": [
+    "car",
+    "plane",
+    "train"
+  ],
+  "selection_metric": "validation_accuracy"
+}
