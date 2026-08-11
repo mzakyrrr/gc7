@@ -9,22 +9,11 @@ from PIL import Image
 
 
 BASE_DIR = Path(__file__).resolve().parent
+ARTIFACT_DIR = BASE_DIR / "artifacts"
 
-MODEL_PATH = (
-    BASE_DIR
-    / "best_vehicle_cnn.keras"
-)
-
-CLASS_NAMES_PATH = (
-    BASE_DIR
-    / "class_names.json"
-)
-
-METADATA_PATH = (
-    BASE_DIR
-    / "model_metadata.json"
-)
-
+MODEL_PATH = ARTIFACT_DIR / "best_vehicle_cnn.keras"
+CLASS_NAMES_PATH = ARTIFACT_DIR / "class_names.json"
+METADATA_PATH = ARTIFACT_DIR / "model_metadata.json"
 
 def load_model_artifacts():
     """Memuat model CNN, class names, dan metadata preprocessing."""
