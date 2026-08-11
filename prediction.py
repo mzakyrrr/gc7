@@ -11,7 +11,7 @@ from PIL import Image
 BASE_DIR = Path(__file__).resolve().parent
 ARTIFACT_DIR = BASE_DIR / "artifacts"
 
-MODEL_PATH = ARTIFACT_DIR / "best_vehicle_cnn.keras"
+MODEL_PATH = ARTIFACT_DIR / "best_vehicle_classifier.keras"
 CLASS_NAMES_PATH = ARTIFACT_DIR / "class_names.json"
 METADATA_PATH = ARTIFACT_DIR / "model_metadata.json"
 
