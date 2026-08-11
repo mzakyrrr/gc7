@@ -1,5 +1,5 @@
-streamlit
-tensorflow
-numpy
+streamlit==1.49.1
+tensorflow==2.15.0
+numpy<2
 pandas
 Pillow
