@@ -24,13 +24,8 @@ def get_model_artifacts():
     return load_model_artifacts()
 
 
-st.title(
-    "Vehicle Image Classification"
-)
-
-st.caption(
-    "CNN multiclass classifier: Car, Plane, and Train"
-)
+st.title("Vehicle Image Classification")
+st.caption("CNN multiclass classifier: Car, Plane, and Train")
 
 st.write(
     """
@@ -52,9 +47,7 @@ if page == "EDA":
     show_eda()
 
 else:
-    st.header(
-        "Model Prediction"
-    )
+    st.header("Model Prediction")
 
     try:
         (
@@ -64,18 +57,14 @@ else:
         ) = get_model_artifacts()
 
     except FileNotFoundError as error:
-        st.error(
-            str(error)
-        )
-
+        st.error(str(error))
         st.warning(
             """
-            Pastikan tiga file berikut berada di folder `deployment`:
-            `best_vehicle_cnn.keras`, `class_names.json`, dan
-            `model_metadata.json`.
+            Pastikan tiga file berikut tersedia:
+            `best_vehicle_cnn.keras`, `class_names.json`,
+            dan `model_metadata.json`.
             """
         )
-
         st.stop()
 
     st.write(
@@ -102,28 +91,10 @@ else:
     )
 
     if uploaded_file is None:
-        st.info(
-            "Upload satu gambar untuk menjalankan prediction."
-        )
+        st.info("Upload satu gambar untuk menjalankan prediction.")
 
     else:
-        image = Image.open(
-            uploaded_file
-        )
-
-        left_column, right_column = st.columns(
-            [1, 1]
-        )
-
-        with left_column:
-            st.subheader(
-                "Input Image"
-            )
-
-            st.image(
-                image,
-                use_container_width=True
-            )
+        image = Image.open(uploaded_file)
 
         result = predict_image(
             model=model,
@@ -132,10 +103,17 @@ else:
             metadata=metadata
         )
 
-        with right_column:
-            st.subheader(
-                "Prediction Result"
+        left_column, right_column = st.columns([1, 1])
+
+        with left_column:
+            st.subheader("Input Image")
+            st.image(
+                image,
+                use_container_width=True
             )
+
+        with right_column:
+            st.subheader("Prediction Result")
 
             st.metric(
                 "Predicted Class",
@@ -152,16 +130,30 @@ else:
                 f"{result['margin']:.2%}"
             )
 
-        st.subheader(
-            "Class Probabilities"
+        st.divider()
+        st.subheader("Prediction Visualization")
+
+        st.write(
+            """
+            Gunakan pilihan grafik di bawah untuk melihat hasil prediksi
+            dari beberapa sudut pandang.
+            """
+        )
+
+        chart_option = st.selectbox(
+            "Pilih jenis visualisasi",
+            [
+                "Class Probability",
+                "Top-1 vs Top-2",
+                "Confidence vs Uncertainty"
+            ]
         )
 
         probability_df = pd.DataFrame(
             {
                 "Class": [
                     class_name.title()
-                    for class_name
-                    in result["probabilities"].keys()
+                    for class_name in result["probabilities"].keys()
                 ],
                 "Probability": list(
                     result["probabilities"].values()
@@ -169,14 +161,107 @@ else:
             }
         )
 
-        st.bar_chart(
-            probability_df.set_index(
-                "Class"
+        if chart_option == "Class Probability":
+            st.markdown("#### Probability Distribution per Class")
+
+            sorted_probability_df = (
+                probability_df
+                .sort_values(
+                    "Probability",
+                    ascending=False
+                )
+                .set_index("Class")
             )
+
+            st.bar_chart(
+                sorted_probability_df
+            )
+
+            st.caption(
+                """
+                Grafik menunjukkan probabilitas yang diberikan model
+                untuk seluruh class. Bar tertinggi merupakan class
+                yang dipilih sebagai hasil prediction.
+                """
+            )
+
+        elif chart_option == "Top-1 vs Top-2":
+            st.markdown("#### Top-1 vs Top-2 Prediction")
+
+            top_two_df = (
+                probability_df
+                .sort_values(
+                    "Probability",
+                    ascending=False
+                )
+                .head(2)
+                .set_index("Class")
+            )
+
+            st.bar_chart(
+                top_two_df
+            )
+
+            st.metric(
+                "Probability Margin",
+                f"{result['margin']:.2%}"
+            )
+
+            st.caption(
+                """
+                Grafik hanya membandingkan dua class dengan probabilitas
+                tertinggi. Semakin besar jarak antara keduanya, semakin
+                tegas keputusan model.
+                """
+            )
+
+        else:
+            st.markdown("#### Confidence vs Uncertainty")
+
+            uncertainty = (
+                1.0
+                - result["confidence"]
+            )
+
+            confidence_df = pd.DataFrame(
+                {
+                    "Metric": [
+                        "Confidence",
+                        "Uncertainty"
+                    ],
+                    "Value": [
+                        result["confidence"],
+                        uncertainty
+                    ]
+                }
+            ).set_index("Metric")
+
+            st.bar_chart(
+                confidence_df
+            )
+
+            st.caption(
+                """
+                Confidence merupakan probabilitas class yang dipilih model,
+                sedangkan uncertainty dihitung sebagai 1 - confidence.
+                Visualisasi ini membantu melihat seberapa yakin model
+                terhadap prediction yang dihasilkan.
+                """
+            )
+
+        st.subheader("Probability Details")
+
+        display_probability_df = (
+            probability_df
+            .sort_values(
+                "Probability",
+                ascending=False
+            )
+            .reset_index(drop=True)
         )
 
         st.dataframe(
-            probability_df.assign(
+            display_probability_df.assign(
                 Probability=lambda dataframe:
                 dataframe["Probability"].map(
                     lambda value: f"{value:.2%}"
@@ -185,6 +270,8 @@ else:
             hide_index=True,
             use_container_width=True
         )
+
+        st.subheader("Prediction Insight")
 
         if result["confidence"] >= 0.80:
             st.success(
@@ -207,6 +294,12 @@ else:
             st.info(
                 "Probabilitas dua class teratas berdekatan. "
                 "Model masih cukup ragu membedakan kedua class tersebut."
+            )
+
+        else:
+            st.info(
+                "Margin antara dua class teratas cukup jelas, "
+                "sehingga model memiliki pemisahan prediction yang baik."
             )
 
         st.caption(
