@@ -1,218 +1,83 @@
-"""Streamlit web application untuk Vehicle Image Classification."""
+"""Streamlit web application for vehicle image classification."""
 
-import pandas as pd
+import json
+from pathlib import Path
+
 import streamlit as st
-from PIL import Image
 
-from eda import show_eda
-from prediction import (
-    load_model_artifacts,
-    predict_image
-)
+from eda import render_eda
+from prediction import load_trained_model, render_prediction
 
+BASE_DIR = Path(__file__).resolve().parent
+MODEL_PATH = BASE_DIR / "best_vehicle_classifier.keras"
+CLASS_NAMES_PATH = BASE_DIR / "class_names.json"
+METADATA_PATH = BASE_DIR / "model_metadata.json"
 
 st.set_page_config(
-    page_title="Vehicle CNN Classifier",
-    page_icon="🚗",
+    page_title="Vehicle Image Classifier",
+    page_icon="🚆",
     layout="wide"
 )
 
 
 @st.cache_resource
-def get_model_artifacts():
-    """Memuat model sekali agar tidak reload setiap interaksi Streamlit."""
-    return load_model_artifacts()
+def load_artifacts():
+    """Load model and metadata once for the Streamlit session."""
+    with open(CLASS_NAMES_PATH, "r", encoding="utf-8") as file:
+        class_names = json.load(file)
+
+    with open(METADATA_PATH, "r", encoding="utf-8") as file:
+        metadata = json.load(file)
+
+    model = load_trained_model(MODEL_PATH)
+
+    return model, class_names, metadata
 
 
-st.title(
-    "Vehicle Image Classification"
-)
-
-st.caption(
-    "CNN multiclass classifier: Car, Plane, and Train"
-)
-
+st.title("Vehicle Image Classification")
 st.write(
-    """
-    Web application ini menggunakan model CNN terbaik dari tahap model
-    improvement untuk mengklasifikasikan gambar kendaraan ke dalam tiga class:
-    **Car**, **Plane**, atau **Train**.
-    """
+    "Aplikasi ini mengklasifikasikan gambar ke dalam tiga class: "
+    "**Car, Plane, dan Train**."
 )
 
-page = st.sidebar.radio(
-    "Navigation",
-    [
-        "EDA",
-        "Prediction"
-    ]
+try:
+    model, class_names, metadata = load_artifacts()
+except FileNotFoundError as error:
+    st.error(str(error))
+    st.stop()
+except RuntimeError as error:
+    st.error(str(error))
+    st.stop()
+except Exception as error:  # noqa: BLE001 - surface anything unexpected too
+    st.error("Terjadi error tak terduga saat memuat artifact model/metadata.")
+    with st.expander("Detail error (untuk debugging)"):
+        st.exception(error)
+    st.stop()
+
+image_size = (
+    int(metadata["image_width"]),
+    int(metadata["image_height"])
 )
 
-if page == "EDA":
-    show_eda()
+# --- Project Overview ---
+st.subheader("Project Overview")
+st.write(
+    "Model dibangun menggunakan TensorFlow CNN untuk membantu kategorisasi "
+    "awal gambar kendaraan."
+)
+st.info(
+    "Model hanya mengenali car, plane, dan train. Objek di luar class "
+    "tersebut tidak dapat diprediksi secara valid."
+)
+with st.expander("Lihat model metadata"):
+    st.json(metadata)
 
-else:
-    st.header(
-        "Model Prediction"
-    )
+st.divider()
 
-    try:
-        (
-            model,
-            class_names,
-            metadata
-        ) = get_model_artifacts()
+# --- EDA (di atas) ---
+render_eda()
 
-    except FileNotFoundError as error:
-        st.error(
-            str(error)
-        )
+st.divider()
 
-        st.warning(
-            """
-            Pastikan tiga file berikut berada di folder `deployment`:
-            `best_vehicle_cnn.keras`, `class_names.json`, dan
-            `model_metadata.json`.
-            """
-        )
-
-        st.stop()
-
-    st.write(
-        f"""
-        **Input size:** {metadata['image_width']} ×
-        {metadata['image_height']} × 3
-
-        **Classes:** {", ".join(
-            class_name.title()
-            for class_name in class_names
-        )}
-        """
-    )
-
-    uploaded_file = st.file_uploader(
-        "Upload gambar kendaraan",
-        type=[
-            "jpg",
-            "jpeg",
-            "png",
-            "bmp",
-            "webp"
-        ]
-    )
-
-    if uploaded_file is None:
-        st.info(
-            "Upload satu gambar untuk menjalankan prediction."
-        )
-
-    else:
-        image = Image.open(
-            uploaded_file
-        )
-
-        left_column, right_column = st.columns(
-            [1, 1]
-        )
-
-        with left_column:
-            st.subheader(
-                "Input Image"
-            )
-
-            st.image(
-                image,
-                use_container_width=True
-            )
-
-        result = predict_image(
-            model=model,
-            image=image,
-            class_names=class_names,
-            metadata=metadata
-        )
-
-        with right_column:
-            st.subheader(
-                "Prediction Result"
-            )
-
-            st.metric(
-                "Predicted Class",
-                result["label"].title()
-            )
-
-            st.metric(
-                "Confidence",
-                f"{result['confidence']:.2%}"
-            )
-
-            st.metric(
-                "Top-1 vs Top-2 Margin",
-                f"{result['margin']:.2%}"
-            )
-
-        st.subheader(
-            "Class Probabilities"
-        )
-
-        probability_df = pd.DataFrame(
-            {
-                "Class": [
-                    class_name.title()
-                    for class_name
-                    in result["probabilities"].keys()
-                ],
-                "Probability": list(
-                    result["probabilities"].values()
-                )
-            }
-        )
-
-        st.bar_chart(
-            probability_df.set_index(
-                "Class"
-            )
-        )
-
-        st.dataframe(
-            probability_df.assign(
-                Probability=lambda dataframe:
-                dataframe["Probability"].map(
-                    lambda value: f"{value:.2%}"
-                )
-            ),
-            hide_index=True,
-            use_container_width=True
-        )
-
-        if result["confidence"] >= 0.80:
-            st.success(
-                "Model memiliki confidence tinggi pada prediction ini."
-            )
-
-        elif result["confidence"] >= 0.60:
-            st.warning(
-                "Confidence berada pada tingkat sedang. "
-                "Hasil sebaiknya tetap diperiksa secara visual."
-            )
-
-        else:
-            st.warning(
-                "Confidence rendah. Gambar mungkin ambigu atau berbeda "
-                "dari distribusi data training."
-            )
-
-        if result["margin"] < 0.10:
-            st.info(
-                "Probabilitas dua class teratas berdekatan. "
-                "Model masih cukup ragu membedakan kedua class tersebut."
-            )
-
-        st.caption(
-            """
-            Catatan: model hanya mengenali Car, Plane, dan Train.
-            Gambar di luar ketiga kategori tersebut tetap akan diprediksi
-            sebagai salah satu class yang tersedia.
-            """
-        )
+# --- Prediction (di bawah) ---
+render_prediction(model, class_names, image_size)
